@@ -1,0 +1,8 @@
+.env
+*.exe
+*.test
+*.out
+coverage.out
+tmp/
+*.log
+.DS_Store
