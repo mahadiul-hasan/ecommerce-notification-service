@@ -9,10 +9,33 @@ import (
 
 // Template names for the built-in English email templates.
 const (
-	TemplateVerifyEmail   = "verify_email"
-	TemplatePasswordReset = "password_reset"
-	TemplateOrderUpdate   = "order_update"
+	TemplateVerifyEmail    = "verify_email"
+	TemplatePasswordReset  = "password_reset"
+	TemplateOrderUpdate    = "order_update"
+	TemplateOrderPlaced    = "order_placed"
+	TemplatePaymentConfirm = "payment_confirmed"
 )
+
+// NormalizeTemplate maps contract-style template keys (as used in
+// notification.proto / notification.requested, e.g. "auth.verify_email")
+// to the built-in template names. Unknown keys pass through unchanged
+// and fail at render time with a clear error.
+func NormalizeTemplate(key string) string {
+	switch key {
+	case "auth.verify_email", "verify_email":
+		return TemplateVerifyEmail
+	case "auth.password_reset", "password_reset":
+		return TemplatePasswordReset
+	case "order.update", "order.status_changed", "order_update":
+		return TemplateOrderUpdate
+	case "order.placed", "order_placed":
+		return TemplateOrderPlaced
+	case "payment.confirmed", "payment_confirmed":
+		return TemplatePaymentConfirm
+	default:
+		return key
+	}
+}
 
 type templateDef struct {
 	subject string
@@ -48,6 +71,26 @@ We received a request to reset your password:
 {{.ActionURL}}
 
 This link expires in 1 hour. If you did not request this, ignore this email.`,
+	},
+	TemplateOrderPlaced: {
+		subject: "Your order {{.OrderID}} is confirmed",
+		html: `<p>Hi {{.Name}},</p>
+<p>Thank you! Your order <strong>{{.OrderID}}</strong> has been placed. Total: <strong>{{.Amount}}</strong>.</p>
+<p><a href="{{.ActionURL}}">View your order</a></p>`,
+		text: `Hi {{.Name}},
+
+Thank you! Your order {{.OrderID}} has been placed. Total: {{.Amount}}.
+View your order: {{.ActionURL}}`,
+	},
+	TemplatePaymentConfirm: {
+		subject: "Payment confirmed for order {{.OrderID}}",
+		html: `<p>Hi {{.Name}},</p>
+<p>We received your payment of <strong>{{.Amount}}</strong> for order <strong>{{.OrderID}}</strong>.</p>
+<p><a href="{{.ActionURL}}">View your order</a></p>`,
+		text: `Hi {{.Name}},
+
+We received your payment of {{.Amount}} for order {{.OrderID}}.
+View your order: {{.ActionURL}}`,
 	},
 	TemplateOrderUpdate: {
 		subject: "Your order {{.OrderID}} is {{.Status}}",

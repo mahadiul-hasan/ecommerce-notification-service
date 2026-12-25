@@ -1,0 +1,102 @@
+// Notification service contract — platform.v1
+// Contract-first: services generate code from this file in their own repo.
+// Breaking changes require a new package version (platform.v2).
+syntax = "proto3";
+
+package platform.v1;
+
+import "common.proto";
+
+option go_package = "github.com/mahadiul-hasan/ecommerce-notification-service/internal/gen/platformv1;platformv1";
+
+// Email + in-app + push notifications. Critical messages (verification,
+// password reset, OTP) go to a high-priority queue with a <5s delivery
+// target. Failures retry with exponential backoff (5s, 30s, 2m, 10m, 1h),
+// then move to a dead-letter queue for admin review/re-queue.
+service NotificationService {
+  rpc SendNotification(SendNotificationRequest) returns (SendNotificationResponse);
+  rpc GetNotification(GetNotificationRequest) returns (Notification);
+  rpc ListNotifications(ListNotificationsRequest) returns (ListNotificationsResponse);
+  rpc MarkAsRead(MarkAsReadRequest) returns (Empty);
+  rpc MarkAllAsRead(MarkAllAsReadRequest) returns (Empty);
+  rpc GetUnreadCount(GetUnreadCountRequest) returns (GetUnreadCountResponse);
+}
+
+enum NotificationChannel {
+  NOTIFICATION_CHANNEL_UNSPECIFIED = 0;
+  NOTIFICATION_CHANNEL_EMAIL = 1;
+  NOTIFICATION_CHANNEL_IN_APP = 2;
+  NOTIFICATION_CHANNEL_PUSH = 3;
+}
+
+enum NotificationPriority {
+  NOTIFICATION_PRIORITY_UNSPECIFIED = 0;
+  NOTIFICATION_PRIORITY_CRITICAL = 1; // verification, password reset, OTP
+  NOTIFICATION_PRIORITY_NORMAL = 2;
+}
+
+enum NotificationStatus {
+  NOTIFICATION_STATUS_UNSPECIFIED = 0;
+  NOTIFICATION_STATUS_QUEUED = 1;
+  NOTIFICATION_STATUS_SENT = 2;
+  NOTIFICATION_STATUS_FAILED = 3;
+  NOTIFICATION_STATUS_DEAD_LETTER = 4;
+  NOTIFICATION_STATUS_READ = 5; // in-app only
+}
+
+message Notification {
+  string notification_id = 1;
+  string user_id = 2;
+  NotificationChannel channel = 3;
+  NotificationPriority priority = 4;
+  NotificationStatus status = 5;
+  string template_key = 6; // e.g. "auth.verify_email"
+  string title = 7;
+  string body = 8;
+  map<string, string> data = 9; // template variables / deep-link data
+  int32 attempts = 10;
+  int64 created_at = 11;
+  int64 sent_at = 12;
+  int64 read_at = 13;
+}
+
+message SendNotificationRequest {
+  string user_id = 1;
+  string email = 2; // required for the email channel
+  NotificationChannel channel = 3;
+  NotificationPriority priority = 4;
+  string template_key = 5;
+  map<string, string> data = 6;
+  // Caller-supplied idempotency key; duplicates return the original record.
+  string idempotency_key = 7;
+}
+
+message SendNotificationResponse {
+  string notification_id = 1;
+  NotificationStatus status = 2;
+}
+
+message GetNotificationRequest {
+  string user_id = 1;
+  string notification_id = 2;
+}
+
+message ListNotificationsRequest {
+  string user_id = 1;
+  PaginationRequest pagination = 2;
+  bool unread_only = 3;
+}
+
+message ListNotificationsResponse {
+  repeated Notification notifications = 1;
+  PaginationResponse pagination = 2;
+}
+
+message MarkAsReadRequest {
+  string user_id = 1;
+  string notification_id = 2;
+}
+
+message MarkAllAsReadRequest { string user_id = 1; }
+message GetUnreadCountRequest { string user_id = 1; }
+message GetUnreadCountResponse { int64 unread_count = 1; }

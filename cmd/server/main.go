@@ -1,22 +1,29 @@
 // Command server runs notification-service: queue workers delivering
-// email/in-app notifications, plus a small HTTP API for health checks
-// and admin DLQ inspection/re-queue.
+// email/in-app notifications, the gRPC server (platform.v1
+// NotificationService, default :50055), the RabbitMQ domain-event
+// consumer (only when RABBITMQ_URL is set), and a small HTTP API for
+// health checks and admin DLQ inspection/re-queue.
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	"github.com/mahadiul-hasan/notification-service/internal/email"
-	"github.com/mahadiul-hasan/notification-service/internal/events"
-	"github.com/mahadiul-hasan/notification-service/internal/notify"
-	"github.com/mahadiul-hasan/notification-service/internal/queue"
+	"google.golang.org/grpc"
+
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/email"
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/events"
+	platformv1 "github.com/mahadiul-hasan/ecommerce-notification-service/internal/gen/platformv1"
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/grpcapi"
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/notify"
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/queue"
 )
 
 func env(key, fallback string) string {
@@ -40,18 +47,51 @@ func providerFromEnv() email.Provider {
 }
 
 func main() {
-	// In-memory queue/store for local dev. Production wiring swaps in
-	// RabbitMQ (queue.RabbitMQQueue) and the Postgres store; the
-	// service layer does not change.
+	// In-memory queue/store for now: the Postgres store (migrations/)
+	// is not implemented yet, so DATABASE_URL is currently ignored and
+	// notifications do not survive a restart. The service layer does
+	// not change when that store lands.
+	if os.Getenv("DATABASE_URL") != "" {
+		log.Print("WARNING: DATABASE_URL is set but the Postgres store is not implemented yet; using in-memory store")
+	}
 	q := queue.NewMemoryQueue()
 	store := notify.NewMemoryStore()
 	provider := providerFromEnv()
 	svc := notify.NewService(store, q, provider, env("EMAIL_FROM", "no-reply@example.com"))
 	handler := events.NewHandler(svc, env("APP_BASE_URL", "http://localhost:3000"))
-	_ = handler // consumed by RabbitMQConsumer once wired; see internal/events
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+
+	// Domain-event consumer: only when RABBITMQ_URL is set. Without it
+	// the service still serves gRPC/HTTP (direct sends work, events
+	// from other services simply do not arrive).
+	if rabbitURL := os.Getenv("RABBITMQ_URL"); rabbitURL != "" {
+		consumer := &events.RabbitMQConsumer{URL: rabbitURL}
+		go func() {
+			if err := consumer.Run(ctx, handler); err != nil {
+				log.Printf("events consumer: %v", err)
+			}
+		}()
+		log.Print("events: RabbitMQ consumer starting (exchange platform.events)")
+	} else {
+		log.Print("WARNING: RABBITMQ_URL not set; domain-event consumer disabled")
+	}
+
+	// Real gRPC server on GRPC_PORT (default 50055).
+	grpcPort := env("GRPC_PORT", "50055")
+	grpcListener, err := net.Listen("tcp", ":"+grpcPort)
+	if err != nil {
+		log.Fatalf("listen grpc :%s: %v", grpcPort, err)
+	}
+	grpcServer := grpc.NewServer()
+	platformv1.RegisterNotificationServiceServer(grpcServer, grpcapi.NewServer(svc))
+	go func() {
+		log.Printf("notification-service gRPC listening on :%s", grpcPort)
+		if err := grpcServer.Serve(grpcListener); err != nil {
+			log.Fatalf("grpc server: %v", err)
+		}
+	}()
 
 	// Two workers: the queue itself guarantees critical-lane priority.
 	for i := 0; i < 2; i++ {
@@ -118,6 +158,7 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
+	grpcServer.GracefulStop()
 	cancel()
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()

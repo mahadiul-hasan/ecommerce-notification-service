@@ -1,7 +1,8 @@
 # Multi-stage build: compile with Go, ship a tiny static binary.
 FROM golang:1.23-alpine AS build
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
+RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/notification-service ./cmd/server
 
@@ -11,5 +12,5 @@ USER appuser
 WORKDIR /app
 COPY --from=build /out/notification-service ./notification-service
 COPY migrations ./migrations
-EXPOSE 8085
+EXPOSE 8085 50055
 ENTRYPOINT ["./notification-service"]

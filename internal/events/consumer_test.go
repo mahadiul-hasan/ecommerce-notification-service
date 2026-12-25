@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mahadiul-hasan/notification-service/internal/email"
-	"github.com/mahadiul-hasan/notification-service/internal/notify"
-	"github.com/mahadiul-hasan/notification-service/internal/queue"
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/email"
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/notify"
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/queue"
 )
 
 type recordingProvider struct{ sent []email.Message }

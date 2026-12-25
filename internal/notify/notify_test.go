@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mahadiul-hasan/notification-service/internal/email"
-	"github.com/mahadiul-hasan/notification-service/internal/queue"
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/email"
+	"github.com/mahadiul-hasan/ecommerce-notification-service/internal/queue"
 )
 
 // failingProvider always errors, to exercise retry + DLQ.
